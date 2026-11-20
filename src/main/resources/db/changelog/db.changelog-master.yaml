@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/changes/001-create-users.sql
+  - include:
+      file: db/changelog/changes/002-create-hospitals.sql
+  - include:
+      file: db/changelog/changes/003-create-donor-profiles.sql
+  - include:
+      file: db/changelog/changes/004-create-blood-requests.sql
+  - include:
+      file: db/changelog/changes/005-create-user-blocks.sql
+  - include:
+      file: db/changelog/changes/006-create-user-reports.sql
