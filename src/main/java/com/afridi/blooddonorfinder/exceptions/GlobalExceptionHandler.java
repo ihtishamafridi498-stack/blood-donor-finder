@@ -24,6 +24,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 
 @Slf4j
 @RestControllerAdvice
@@ -46,12 +47,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleBodyValidation(
             MethodArgumentNotValidException ex, HttpServletRequest request) {
-
-        List<FieldErrorResponse> fieldErrors = ex.getBindingResult()
-                .getFieldErrors()
-                .stream()
-                .map(fe -> new FieldErrorResponse(fe.getField(), fe.getDefaultMessage()))
-                .toList();
+        List<FieldErrorResponse> fieldErrors = Stream.concat(
+                ex.getBindingResult().getFieldErrors().stream()
+                        .map(fe -> new FieldErrorResponse(fe.getField(), fe.getDefaultMessage())),
+                ex.getBindingResult().getGlobalErrors().stream()
+                        .map(ge -> new FieldErrorResponse(ge.getObjectName(), ge.getDefaultMessage()))
+        ).toList();
 
         return build(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED,
                 "Request validation failed", request, fieldErrors);

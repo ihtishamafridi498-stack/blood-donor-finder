@@ -3,7 +3,7 @@ package com.afridi.blooddonorfinder.dtos.response;
 import com.afridi.blooddonorfinder.enums.Role;
 import com.afridi.blooddonorfinder.enums.UserStatus;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 public record UserProfileResponse(
@@ -13,6 +13,6 @@ public record UserProfileResponse(
         String phone,
         Role role,
         UserStatus status,
-        LocalDateTime createdAt
+        Instant createdAt
 ) {
 }
