@@ -1,148 +1,138 @@
-🩸 Blood Donor Finder
+# Blood Donor Finder
 
-A Spring Boot REST API for finding blood donors, managing donor profiles, and connecting people in need of blood with eligible donors.
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4-brightgreen)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Liquibase-blue)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
+A Spring Boot REST API that connects people who need blood with eligible nearby donors. A requester finds a donor, then picks a nearby hospital for the meetup.
 
-Anyone can use it independently: a requester finds a nearby donor, then picks a nearby hospital for the meetup.
+> **Status:** work in progress. Milestones 0 to 2 are complete: project setup, authentication and security, and user profile endpoints with the first admin account.
 
-[!NOTE] Status: work in progress. Milestone 0 (project setup) and Milestone 1 (authentication and security) are done.
+## Features
 
-✨ Features
-🟢 Implemented
-📝 Registration with email or phone (at least one is required), name and password
-🧹 Email and phone are cleaned before saving (trimmed, email lowercased) and checked for duplicates
-🔐 Passwords are stored as BCrypt hashes, never in plain text
-🔑 Login with email or phone, returning a JWT access token
-🛡️ Stateless security with Spring Security and a JWT filter, with roles USER and ADMIN
-🚫 Blocked accounts cannot log in
-🚨 Consistent error responses for validation errors, business errors, 401 Unauthorized and 403 Forbidden
-📘 Swagger UI with bearer token authorization
-🗄️ Database migrations with Liquibase (users, donor profiles, hospitals, blood requests, user blocks, user reports)
-🐳 Docker Compose setup for the app and PostgreSQL
-🟡 Planned
-👤 Own profile endpoints (view, update, change password)
-🩸 Donor mode (blood group, city, availability, 3-month cooldown after a donation)
-📍 Donor search by blood group and distance (approximate distance only, paginated)
-🏥 Hospitals and meetup suggestions between requester and donor
-📨 Blood requests (accept, decline, cancel, auto-expire) and request history
-🚩 Reporting and blocking users, with admin tools
-🧪 Unit and integration tests
-🧰 Tech stack
+**Implemented**
 
-Java 21 · Spring Boot 4 · Spring Security (JWT) · Spring Data JPA / Hibernate · PostgreSQL · Liquibase · Docker · Maven · Swagger/OpenAPI
+- Registration with email or phone, with input cleaning and duplicate checks
+- Login with email or phone, returning a JWT access token
+- Stateless security with Spring Security, roles `USER` and `ADMIN`, and blocked-account handling
+- Own profile management: view profile, update name, email and phone, change password
+- First admin account created through a Liquibase changeset
+- BCrypt password hashing and a consistent JSON error format
+- Liquibase migrations, Swagger UI with bearer authorization, and Docker Compose setup
 
-🚀 Getting started
-📋 Prerequisites
+**Planned**
 
-Java 21, Maven, Docker
+- Donor profiles (blood group, city, availability, 3-month cooldown)
+- Donor search by blood group and approximate distance
+- Hospitals and meetup suggestions
+- Blood requests (accept, decline, cancel, auto-expire) and history
+- User reports, blocking and admin tools
+- Unit and integration tests
 
-⚙️ Configuration
+## Tech Stack
 
-The app reads its settings from environment variables. No secrets are stored in the repository.
+Java 21 · Spring Boot 4 · Spring Security (JWT) · Spring Data JPA · PostgreSQL · Liquibase · Docker · Maven · Swagger/OpenAPI
 
-🔧 Variable	📄 Description
-DB_URL	JDBC URL, for example jdbc:postgresql://localhost:5432/blood_donor_db
-DB_USERNAME	Database user, for example postgres
-DB_PASSWORD	Database password
-JWT_SECRET	Base64 string of at least 32 random bytes, used to sign tokens
+## Getting Started
 
-Generate a secret with:
+### Prerequisites
 
-bash
-openssl rand -base64 32
+Java 21, Maven and Docker.
 
-[!WARNING] Never commit your real .env file. Use .env.example as the template.
+### Configuration
 
-💻 Run locally
-Copy .env.example to .env and set DB_PASSWORD and JWT_SECRET.
-Create the Docker volume once: docker volume create blood_donor_data
-Start the database: docker compose up -d db
-Run the app (for example from IntelliJ) with these environment variables:
-DB_URL=jdbc:postgresql://localhost:5432/blood_donor_db
-DB_USERNAME=postgres
-DB_PASSWORD=<your password>
-JWT_SECRET=<your generated secret>
+Settings are read from environment variables. No secrets are stored in the repository. Copy `.env.example` to `.env` and fill in the values.
 
-[!TIP] Liquibase creates the tables automatically at startup.
+| Variable | Description |
+|---|---|
+| `DB_URL` | JDBC URL, e.g. `jdbc:postgresql://localhost:5432/blood_donor_db` |
+| `DB_USERNAME` | Database user |
+| `DB_PASSWORD` | Database password |
+| `JWT_SECRET` | Base64 string of at least 32 random bytes (`openssl rand -base64 32`) |
+| `ADMIN_EMAIL` | Email of the first admin account |
+| `ADMIN_PASSWORD_HASH` | BCrypt hash of the admin password (not the plain password) |
 
-🐳 Run everything in Docker
-bash
+> The BCrypt hash contains `$` characters, so wrap it in single quotes in `.env`.
+
+### Run locally
+
+```bash
+docker volume create blood_donor_data   # once
+docker compose up -d db
+```
+
+Then start the application (for example from IntelliJ) with the environment variables above. Liquibase creates the tables on startup.
+
+### Run with Docker
+
+```bash
 mvn clean package -DskipTests
 docker compose up -d --build
-📘 API documentation
+```
 
-Swagger UI is available at http://localhost:8080/swagger-ui.html once the app is running.
+### First admin account
 
-🔗 Endpoints
-🧭 Method	📍 Path	🔒 Access	📄 Description
-🟢 POST	/api/auth/register	🌐 Public	Create an account (returns 201)
-🟢 POST	/api/auth/login	🌐 Public	Log in and get a JWT (returns 200)
+The changeset `007-seed-first-admin` creates one admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD_HASH` when no admin exists. After the first login, change the password with `PATCH /api/users/me/password`.
 
-[!IMPORTANT] All other endpoints require a valid token. Endpoints under /api/admin/** require the ADMIN role.
+## API
 
-🧪 Try it in Swagger
-Call POST /api/auth/register:
-json
+Swagger UI: http://localhost:8080/swagger-ui.html
+
+| Method | Path | Access | Description |
+|--------|---|---|---|
+| POST   | `/api/auth/register` | Public | Create an account |
+| POST   | `/api/auth/login` | Public | Log in and receive a JWT |
+| GET    | `/api/users/me` | Authenticated | View own profile |
+| PATCH  | `/api/users/me` | Authenticated | Update own name, email and phone |
+| PATCH  | `/api/users/me/password` | Authenticated | Change own password |
+
+All endpoints except register and login require a valid token. Endpoints under `/api/admin/**` require the `ADMIN` role.
+
+**Example: log in and call a protected endpoint**
+
+```json
+POST /api/auth/login
+{ "identifier": "john.doe@gmail.com", "password": "John12345" }
+```
+
+```json
+{ "accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 1800 }
+```
+
+Send the token as `Authorization: Bearer <jwt>`, or paste it into **Authorize** in Swagger UI.
+
+## Security
+
+1. Passwords are hashed with BCrypt.
+2. Login returns a signed JWT containing the user id and role.
+3. A filter validates the token on every request and rejects blocked accounts.
+4. Own-account endpoints take the user id from the validated token, never from the request, so users can only access their own data.
+
+Known limitation: tokens issued before a password change stay valid until they expire. Token invalidation is planned for a later version.
+
+## Error Format
+
+All errors share one JSON shape. Validation problems are listed in `fieldErrors`.
+
+```json
 {
-"name": "John Doe",
-"email": "john.doe@gmail.com",
-"password": "John12345"
+  "status": 401,
+  "errorCode": "UNAUTHORIZED",
+  "message": "Authentication is required to access this resource",
+  "path": "/api/example",
+  "timestamp": "2026-11-24T10:00:00Z",
+  "fieldErrors": []
 }
-Call POST /api/auth/login:
-json
-{
-"identifier": "john.doe@gmail.com",
-"password": "John12345"
-}
+```
 
-The response contains the token:
+## Project Structure
 
-json
-{
-"accessToken": "<jwt>",
-"tokenType": "Bearer",
-"expiresIn": 1800
-}
-Click Authorize, paste the token, and call the protected endpoints.
-🔐 How authentication works
-The user registers. The password is hashed with BCrypt.
-The user logs in with email or phone and password. The server returns a signed JWT with the user id and role.
-The client sends the token in the Authorization: Bearer <token> header.
-A filter validates the token on every request, loads the user, and rejects blocked accounts.
-Spring Security checks the role for protected URLs.
-🚨 Error format
+Package-by-layer under `com.afridi.blooddonorfinder`: `config`, `controller`, `dtos`, `enums`, `exceptions`, `mapper`, `model`, `repository`, `security`, `service`, `serviceimpl`, `validation`.
 
-Every error uses the same JSON shape:
+## Roadmap
 
-json
-{
-"status": 401,
-"errorCode": "UNAUTHORIZED",
-"message": "Authentication is required to access this resource",
-"path": "/api/example",
-"timestamp": "2026-11-24T10:00:00Z",
-"fieldErrors": []
-}
-
-Validation errors list the problems in fieldErrors (field name and message).
-
-🗂️ Project structure
-
-Package-by-layer, under com.afridi.blooddonorfinder:
-
-📦 Package	📄 Contents
-config	Security, OpenAPI, JWT properties, JPA auditing
-controller	REST controllers
-dtos	Request and response records
-enums	Roles, statuses, error codes
-exceptions	Custom exceptions and the global exception handler
-mapper	Entity to DTO mapping
-model	JPA entities
-repository	Spring Data repositories
-security	JWT filter, user details, 401 and 403 handlers
-service / serviceimpl	Business logic interfaces and implementations
-validation	Custom validation rules
-🗺️ Roadmap
-[x] ✅ Milestone 0: project setup (Maven, Docker Compose, Liquibase, profiles, Swagger, global exception handler, entities)
-[x] ✅ Milestone 1: authentication and security (register, login, JWT, roles)
-[ ] 🕒 Milestone 2: user profile endpoints, then donor profiles and the remaining V1 features
+- [x] Milestone 0: project setup
+- [x] Milestone 1: authentication and security
+- [x] Milestone 2: user profile endpoints and first admin account
+- [ ] Next: donor profiles and the remaining V1 features
