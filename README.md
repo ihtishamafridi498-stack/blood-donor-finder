@@ -7,7 +7,7 @@
 
 A Spring Boot REST API that connects people who need blood with eligible nearby donors. A requester finds a donor, then picks a nearby hospital for the meetup.
 
-> **Status:** work in progress. Milestones 0 to 2 are complete: project setup, authentication and security, and user profile endpoints with the first admin account.
+> **Status:** work in progress. Milestones 0 to 4 are complete: project setup, authentication and security, user profiles with the first admin account, donor profiles, and hospitals with admin management.
 
 ## Features
 
@@ -18,14 +18,16 @@ A Spring Boot REST API that connects people who need blood with eligible nearby 
 - Stateless security with Spring Security, roles `USER` and `ADMIN`, and blocked-account handling
 - Own profile management: view profile, update name, email and phone, change password
 - First admin account created through a Liquibase changeset
+- Donor profiles: blood group, city, availability and location, with a 3-month cooldown after a donation
+- Hospitals: paginated list with city filter for all users, and full management for admins (create, update, soft delete)
+- Hospital seed data (Peshawar and Islamabad) loaded through Liquibase
 - BCrypt password hashing and a consistent JSON error format
 - Liquibase migrations, Swagger UI with bearer authorization, and Docker Compose setup
 
 **Planned**
 
-- Donor profiles (blood group, city, availability, 3-month cooldown)
 - Donor search by blood group and approximate distance
-- Hospitals and meetup suggestions
+- Hospital suggestions around the midpoint between requester and donor
 - Blood requests (accept, decline, cancel, auto-expire) and history
 - User reports, blocking and admin tools
 - Unit and integration tests
@@ -62,7 +64,7 @@ docker volume create blood_donor_data   # once
 docker compose up -d db
 ```
 
-Then start the application (for example from IntelliJ) with the environment variables above. Liquibase creates the tables on startup.
+Then start the application (for example from IntelliJ) with the environment variables above. Liquibase creates the tables and loads the seed data on startup.
 
 ### Run with Docker
 
@@ -75,9 +77,15 @@ docker compose up -d --build
 
 The changeset `007-seed-first-admin` creates one admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD_HASH` when no admin exists. After the first login, change the password with `PATCH /api/users/me/password`.
 
+### Seed data
+
+The changeset `008-seed-hospitals` adds 8 hospitals: 5 in Peshawar and 3 in Islamabad. Admins can add, edit or deactivate hospitals through the admin endpoints.
+
 ## API
 
 Swagger UI: http://localhost:8080/swagger-ui.html
+
+### Authentication and users
 
 | Method | Path | Access | Description |
 |--------|---|---|---|
@@ -86,6 +94,29 @@ Swagger UI: http://localhost:8080/swagger-ui.html
 | GET    | `/api/users/me` | Authenticated | View own profile |
 | PATCH  | `/api/users/me` | Authenticated | Update own name, email and phone |
 | PATCH  | `/api/users/me/password` | Authenticated | Change own password |
+
+### Donor profile
+
+| Method | Path | Access | Description |
+|--------|---|---|---|
+| POST   | `/api/donors/me` | Authenticated | Create own donor profile with blood group, city and last donation date (409 if one already exists) |
+| GET    | `/api/donors/me` | Authenticated | View own donor profile (404 if none) |
+| PUT    | `/api/donors/me` | Authenticated | Update own city and last donation date |
+| PATCH  | `/api/donors/me/availability` | Authenticated | Set availability; becoming available requires a saved location |
+| PUT    | `/api/donors/me/location` | Authenticated | Save own latitude and longitude |
+
+Donor profile endpoints always use the user id from the token, so users can only change their own profile.
+
+### Hospitals
+
+| Method | Path | Access | Description |
+|--------|---|---|---|
+| GET    | `/api/hospitals?city=&page=&size=` | Authenticated | List active hospitals, sorted by name, optional city filter |
+| GET    | `/api/hospitals/{id}` | Authenticated | View one hospital (inactive ones can still be opened by id) |
+| GET    | `/api/admin/hospitals?page=&size=` | Admin | List all hospitals, including inactive |
+| POST   | `/api/admin/hospitals` | Admin | Add a hospital (409 if it already exists in the city) |
+| PUT    | `/api/admin/hospitals/{id}` | Admin | Update a hospital, including its active flag |
+| DELETE | `/api/admin/hospitals/{id}` | Admin | Soft delete: sets the hospital inactive |
 
 All endpoints except register and login require a valid token. Endpoints under `/api/admin/**` require the `ADMIN` role.
 
@@ -108,8 +139,20 @@ Send the token as `Authorization: Bearer <jwt>`, or paste it into **Authorize** 
 2. Login returns a signed JWT containing the user id and role.
 3. A filter validates the token on every request and rejects blocked accounts.
 4. Own-account endpoints take the user id from the validated token, never from the request, so users can only access their own data.
+5. Admin endpoints are protected with `@PreAuthorize("hasRole('ADMIN')")`.
 
-Known limitation: tokens issued before a password change stay valid until they expire. Token invalidation is planned for a later version.
+## Design Decisions
+
+- **Soft delete for hospitals.** Blood requests will reference hospitals, so deleting a row would break request history. A hospital is set inactive instead. Inactive hospitals are hidden from the public list but can still be opened by id, so old requests can show them.
+- **Page size is limited** to 1 to 50 and lists have a stable sort order.
+- **Text input is normalized** (trimmed, repeated spaces collapsed) before duplicate checks.
+
+## Known Limitations
+
+- Tokens issued before a password change stay valid until they expire. Token invalidation is planned for a later version.
+- Deactivating a hospital does not change pending blood requests that point to it. This will be handled when blood requests are built.
+- The duplicate check for hospitals uses name and city (ignoring case), while the database constraint uses name and address. A conflict that only the database catches returns a generic 409.
+- Hospital seed coordinates are approximate.
 
 ## Error Format
 
@@ -135,4 +178,6 @@ Package-by-layer under `com.afridi.blooddonorfinder`: `config`, `controller`, `d
 - [x] Milestone 0: project setup
 - [x] Milestone 1: authentication and security
 - [x] Milestone 2: user profile endpoints and first admin account
-- [ ] Next: donor profiles and the remaining V1 features
+- [x] Milestone 3: donor profiles
+- [x] Milestone 4: hospitals with admin management and seed data
+- [ ] Next: donor search, midpoint hospital suggestions and blood requests

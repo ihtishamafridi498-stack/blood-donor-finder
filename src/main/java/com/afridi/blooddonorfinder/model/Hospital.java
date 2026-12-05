@@ -31,6 +31,6 @@ public class Hospital extends BaseEntity {
     private Double longitude;
 
     @Column(name = "is_active", nullable = false)
-    private Boolean Active = true;
+    private Boolean active = true;
 
 }
