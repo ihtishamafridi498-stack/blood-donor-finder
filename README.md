@@ -7,7 +7,7 @@
 
 A Spring Boot REST API that connects people who need blood with eligible nearby donors. A requester finds a donor, then picks a nearby hospital for the meetup.
 
-> **Status:** work in progress. Milestones 0 to 5 are complete: project setup, authentication and security, user profiles with the first admin account, donor profiles, hospitals with admin management, and donor search by blood group and distance.
+> **Status:** work in progress. Milestones 0 to 6 are complete: project setup, authentication and security, user profiles with the first admin account, donor profiles, hospitals with admin management, donor search by blood group and distance, and hospital suggestions between the requester and the donor.
 
 ## Features
 
@@ -22,12 +22,12 @@ A Spring Boot REST API that connects people who need blood with eligible nearby 
 - Donor search: find available donors by blood group (exact or compatible groups) within a chosen distance, nearest first, with paginated results and approximate distances only
 - Hospitals: paginated list with city filter for all users, and full management for admins (create, update, soft delete)
 - Hospital seed data (Peshawar and Islamabad) loaded through Liquibase
+- Hospital suggestions: hospitals around the midpoint between the requester and a chosen donor, ranked so that neither person has to travel much further than the other, with the search radius widening step by step
 - BCrypt password hashing and a consistent JSON error format
 - Liquibase migrations, Swagger UI with bearer authorization, and Docker Compose setup
 
 **Planned**
 
-- Hospital suggestions around the midpoint between requester and donor
 - Blood requests (accept, decline, cancel, auto-expire) and history
 - User reports, blocking and admin tools
 - Unit and integration tests
@@ -154,6 +154,73 @@ GET /api/donors/search?bloodGroup=A_POSITIVE&latitude=34.0151&longitude=71.5249&
 | PUT    | `/api/admin/hospitals/{id}` | Admin | Update a hospital, including its active flag |
 | DELETE | `/api/admin/hospitals/{id}` | Admin | Soft delete: sets the hospital inactive |
 
+### Hospital suggestions
+
+| Method | Path | Access | Description |
+|--------|---|---|---|
+| GET    | `/api/hospitals/suggest` | Authenticated | Suggest hospitals between the requester and a chosen donor |
+
+Query parameters:
+
+| Parameter | Required | Default | Rule |
+|---|---|---|---|
+| `donorId` | Yes | none | The user id of the chosen donor (a UUID) |
+| `latitude` | Yes | none | The requester's latitude, between -90 and 90 |
+| `longitude` | Yes | none | The requester's longitude, between -180 and 180 |
+| `page` | No | 0 | 0 or higher |
+| `size` | No | 10 | 1 to 50 (values outside this range are corrected) |
+
+The requester is taken from the token, so only the donor is sent in the request. The donor's location is read from the donor's saved profile.
+
+How the suggestion works:
+
+1. The midpoint is the simple average of the requester's and the donor's coordinates.
+2. Active hospitals inside a circle around the midpoint are the candidates. The search starts with a 3 km radius and widens to 5, 10, 20 and 40 km until at least one hospital is found.
+3. For each candidate, the distance from the requester and from the donor is measured from their own positions.
+4. Hospitals are sorted by the longer of the two distances (smallest first), so nobody is stuck with a very long trip. Ties are broken by the smaller total distance, then by hospital id.
+
+The request is rejected when:
+
+| Case | Status | Error code |
+|---|---|---|
+| The requester picks themselves as the donor | 400 | `CANNOT_REQUEST_SELF` |
+| The donor does not exist | 404 | `DONOR_PROFILE_NOT_FOUND` |
+| The donor is not available | 400 | `DONOR_NOT_AVAILABLE` |
+| The donor is inside the 3-month cooldown | 400 | `DONOR_IN_COOLDOWN` |
+| The donor has no saved location | 400 | `LOCATION_REQUIRED` |
+
+Each hospital in the result contains `hospitalId`, `name`, `address`, `city`, `latitude`, `longitude` (hospitals are public places), plus `requesterDistanceKm` and `donorDistanceKm`, both rounded to the nearest 0.5 km. The response also contains `searchRadiusKm` (the radius that found the hospitals) and a `message`. When nothing is found within 40 km, `hospitals` is empty and `message` says so. The donor's coordinates, phone number and email are never returned.
+
+**Example**
+
+```
+GET /api/hospitals/suggest?donorId=45bc7ac0-0d3d-4e28-96f8-fbebc0862c5e&latitude=34.0100&longitude=71.5200
+```
+
+```json
+{
+  "hospitals": {
+    "content": [
+      {
+        "hospitalId": 2,
+        "name": "Khyber Teaching Hospital",
+        "address": "University Road, Peshawar",
+        "city": "Peshawar",
+        "latitude": 34.0013,
+        "longitude": 71.4843,
+        "requesterDistanceKm": 3.5,
+        "donorDistanceKm": 3.5
+      }
+    ],
+    "totalElements": 1
+  },
+  "searchRadiusKm": 3,
+  "message": null
+}
+```
+
+The `hospitals` field is a standard Spring page, so it also contains the usual paging details (shortened here).
+
 All endpoints except register and login require a valid token. Endpoints under `/api/admin/**` require the `ADMIN` role.
 
 **Example: log in and call a protected endpoint**
@@ -177,6 +244,7 @@ Send the token as `Authorization: Bearer <jwt>`, or paste it into **Authorize** 
 4. Own-account endpoints take the user id from the validated token, never from the request, so users can only access their own data.
 5. Admin endpoints are protected with `@PreAuthorize("hasRole('ADMIN')")`.
 6. Donor search takes the searching user from the token and never returns contact details or exact locations.
+7. Hospital suggestions take the requester from the token, check the donor again at request time, and return only rounded distances, never the donor's position.
 
 ## Design Decisions
 
@@ -186,8 +254,12 @@ Send the token as `Authorization: Bearer <jwt>`, or paste it into **Authorize** 
 - **Distance is calculated in the database.** Donor search uses one native PostgreSQL query with the Haversine formula, so the database sorts by distance and returns only one page. A bounding box (a square around the requester) is checked first, so the exact formula runs only for nearby donors. Ties in distance are ordered by donor id, so pages stay stable.
 - **The search query returns exact distances, and the service rounds them.** Rounding inside the query would make the sorting less accurate.
 - **Blood group compatibility lives in the `BloodGroup` enum.** The service turns the requested group into a list of allowed donor groups and passes that list to the query, so the SQL stays simple.
-- **The cooldown date is prepared in Java.** The 3-month rule is defined in one place, and the query only compares dates.
-- **Privacy first.** Search results show a rounded distance and no contact details. Contact details are planned to be shared only after a blood request is accepted.
+- **The cooldown date is prepared in Java.** The 3-month rule is defined in one place (`DonorEligibility`), and the query only compares dates. Hospital suggestions use the same helper to check the donor again.
+- **Hospital suggestions find candidates with the midpoint but rank them with the real positions.** The midpoint only decides which hospitals are looked at. The ranking uses each person's own distance, and the longer of the two decides the order. This keeps the result fair for both people.
+- **The midpoint is the simple average of two points.** Over city-sized distances this is accurate enough and easy to explain.
+- **The radius widens in fixed steps** (3, 5, 10, 20, 40 km) kept in one constant, and the service stops at the first step that finds a hospital. An empty result is a normal answer with a message, not an error.
+- **One query does the distance work for hospital suggestions.** It measures the midpoint, requester and donor distances, filters by radius and sorts, so pagination stays correct. The service passes an unsorted page request, because the query already has its own `ORDER BY`.
+- **Privacy first.** Search results and hospital suggestions show rounded distances and no contact details. Contact details are planned to be shared only after a blood request is accepted.
 
 ## Known Limitations
 
@@ -195,8 +267,9 @@ Send the token as `Authorization: Bearer <jwt>`, or paste it into **Authorize** 
 - Deactivating a hospital does not change pending blood requests that point to it. This will be handled when blood requests are built.
 - The duplicate check for hospitals uses name and city (ignoring case), while the database constraint uses name and address. A conflict that only the database catches returns a generic 409.
 - Hospital seed coordinates are approximate.
-- Donor search distance is a straight line between two points, not a road distance.
-- Donor search does not yet hide users who blocked each other. This will be added together with the block and report feature.
+- Donor search and hospital suggestion distances are straight lines between two points, not road distances.
+- The suggestion circle is drawn around the midpoint, so a hospital inside it can be slightly further than the radius from one of the two people. The ranking uses the real distances to handle this.
+- Donor search and hospital suggestions do not yet hide users who blocked each other. This will be added together with the block and report feature.
 
 ## Error Format
 
@@ -215,7 +288,7 @@ All errors share one JSON shape. Validation problems are listed in `fieldErrors`
 
 ## Project Structure
 
-Package-by-layer under `com.afridi.blooddonorfinder`: `config`, `controller`, `dtos`, `enums`, `exceptions`, `mapper`, `model`, `repository`, `security`, `service`, `serviceimpl`, `validation`.
+Package-by-layer under `com.afridi.blooddonorfinder`: `config`, `controller`, `dtos`, `enums`, `exceptions`, `mapper`, `model`, `repository`, `security`, `service`, `serviceimpl`, `util`, `validation`.
 
 ## Roadmap
 
@@ -225,4 +298,5 @@ Package-by-layer under `com.afridi.blooddonorfinder`: `config`, `controller`, `d
 - [x] Milestone 3: donor profiles
 - [x] Milestone 4: hospitals with admin management and seed data
 - [x] Milestone 5: donor search by blood group and distance
-- [ ] Next: midpoint hospital suggestions and blood requests
+- [x] Milestone 6: hospital suggestions between the requester and the donor
+- [ ] Next: blood requests (create, accept, decline, cancel, expire) and history
